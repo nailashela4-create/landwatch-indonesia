@@ -1,0 +1,1460 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>🌍 LandWatch Indonesia — Pemantauan Tutupan Lahan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<!-- Leaflet CSS -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<style>
+:root{
+  --bg:#0a1628;--bg-soft:#0d1e3a;--bg-card:rgba(13,30,58,.88);
+  --line:rgba(52,211,153,.14);--line2:rgba(52,211,153,.22);
+  --text:#e2f3ee;--muted:#7ba89a;
+  --forest:#34d399;--forest2:#10b981;--forest-deep:#065f46;
+  --rice:#facc15;--plantation:#fb923c;--water:#38bdf8;
+  --settlement:#f87171;--change:#ef4444;--shrub:#a3e635;
+  --shadow:0 20px 50px rgba(0,8,20,.5);--shadow-soft:0 10px 24px rgba(0,8,20,.4);
+  --radius:22px;--radius-sm:14px;--dock-h:180px;
+  --font:'Sora',ui-sans-serif,system-ui,sans-serif;
+  --font-mono:'Space Mono',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--font)}
+button,input,textarea,select{font:inherit}
+#app{position:relative;width:100vw;height:100vh;overflow:hidden}
+
+/* MAP */
+#map{
+  position:absolute;inset:0;z-index:1;
+  background:#071520;
+}
+/* Override leaflet defaults to match dark theme */
+.leaflet-container{background:#071520}
+.leaflet-control-zoom a{
+  background:rgba(10,22,40,.92)!important;
+  border-color:rgba(52,211,153,.2)!important;
+  color:var(--forest)!important;
+}
+.leaflet-control-zoom a:hover{background:rgba(52,211,153,.1)!important}
+.leaflet-control-attribution{
+  background:rgba(10,22,40,.7)!important;
+  color:rgba(123,168,154,.6)!important;font-size:9px;
+}
+.leaflet-control-attribution a{color:rgba(52,211,153,.5)!important}
+.leaflet-popup-content-wrapper{
+  background:rgba(10,22,40,.95)!important;
+  border:1px solid rgba(52,211,153,.25)!important;
+  border-radius:16px!important;box-shadow:var(--shadow)!important;color:var(--text)!important;
+}
+.leaflet-popup-tip{background:rgba(10,22,40,.95)!important}
+.leaflet-popup-close-button{color:var(--forest)!important}
+.leaflet-popup-content{margin:14px 16px!important;min-width:220px}
+
+/* Custom marker */
+.lw-marker{
+  width:32px;height:32px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
+  display:grid;place-items:center;
+  border:2.5px solid rgba(255,255,255,.3);cursor:pointer;
+  box-shadow:0 4px 12px rgba(0,0,0,.5);
+}
+.lw-marker .inner{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,.9);transform:rotate(45deg)}
+.lw-marker.forest{background:var(--forest);box-shadow:0 4px 12px rgba(52,211,153,.4)}
+.lw-marker.rice{background:var(--rice)}
+.lw-marker.plantation{background:var(--plantation)}
+.lw-marker.settlement{background:var(--settlement)}
+.lw-marker.water{background:var(--water)}
+.lw-marker.change{background:var(--change);animation:pulse-red 1.6s ease-in-out infinite}
+.lw-marker.verif{background:#a78bfa}
+.lw-marker.user{background:#60a5fa}
+@keyframes pulse-red{0%,100%{box-shadow:0 0 0 6px rgba(239,68,68,.3)}50%{box-shadow:0 0 0 12px rgba(239,68,68,.05)}}
+
+/* LAYER TOGGLE PANEL (top-left of map) */
+#layerControl{
+  position:absolute;top:76px;left:12px;z-index:20;
+  display:grid;gap:7px;pointer-events:none;
+  width:min(300px,calc(50vw - 18px));
+}
+.infoCard{
+  padding:10px 13px;border-radius:16px;pointer-events:auto;
+  background:rgba(10,22,40,.88);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border:1px solid var(--line);box-shadow:var(--shadow-soft);
+}
+.infoCard h3{margin:0 0 7px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-family:var(--font-mono)}
+.legend-row{display:flex;align-items:center;gap:8px;margin-bottom:5px;font-size:11px;font-weight:600}
+.legend-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto}
+@keyframes blink-dot{0%,100%{opacity:1}50%{opacity:.25}}
+.legend-pulse{animation:blink-dot 1.6s ease-in-out infinite}
+
+/* TILE LAYER SWITCHER */
+#tileSwitcher{
+  position:absolute;bottom:calc(var(--dock-h) + 16px);right:12px;
+  z-index:20;display:flex;flex-direction:column;gap:6px;align-items:flex-end;
+}
+.tile-btn{
+  padding:7px 13px;border-radius:12px;border:1px solid var(--line);
+  background:rgba(10,22,40,.88);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  color:var(--muted);font-size:11px;font-weight:700;cursor:pointer;
+  transition:all .15s ease;font-family:var(--font-mono);white-space:nowrap;
+}
+.tile-btn:hover{border-color:rgba(52,211,153,.35);color:var(--forest)}
+.tile-btn.active{background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.4);color:var(--forest)}
+
+/* TOPBAR */
+.topbar{
+  position:absolute;top:12px;left:12px;right:12px;
+  display:flex;align-items:flex-start;justify-content:space-between;gap:10px;
+  z-index:40;pointer-events:none;
+  padding-top:env(safe-area-inset-top,0px);
+}
+.brand{
+  display:flex;gap:11px;align-items:center;padding:10px 13px;border-radius:18px;
+  background:rgba(10,22,40,.88);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border:1px solid var(--line);box-shadow:var(--shadow-soft);pointer-events:auto;
+}
+.brand .avatar{width:40px;height:40px;border-radius:50%;flex:0 0 auto;background:linear-gradient(135deg,#34d399,#059669);display:grid;place-items:center;font-size:18px;border:1px solid rgba(52,211,153,.25)}
+.brand h1{margin:0;font-size:16px;font-weight:800;letter-spacing:-.02em;color:#e2f3ee}
+.brand p{margin:2px 0 0;font-size:10px;color:var(--muted);line-height:1.35;font-family:var(--font-mono)}
+.top-actions{display:flex;gap:7px;align-items:center;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end}
+.icon-btn{
+  width:46px;height:46px;border-radius:14px;border:1px solid var(--line);
+  background:rgba(10,22,40,.88);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:var(--shadow-soft);display:grid;place-items:center;cursor:pointer;color:var(--text);
+  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;
+}
+.icon-btn:hover{transform:translateY(-2px);box-shadow:var(--shadow);border-color:rgba(52,211,153,.3)}
+.icon-btn:active{transform:translateY(1px) scale(.97)}
+.icon-btn svg{width:19px;height:19px}
+.icon-btn.active{border-color:rgba(52,211,153,.4);background:rgba(52,211,153,.08)}
+.badge{
+  display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;
+  background:rgba(10,22,40,.88);backdrop-filter:blur(14px);border:1px solid var(--line);box-shadow:var(--shadow-soft);
+  font-size:11px;font-weight:700;color:var(--forest);font-family:var(--font-mono);
+}
+.badge .dot{width:7px;height:7px;border-radius:50%;background:var(--forest);animation:blink 2s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* DOCK */
+#dock{
+  position:absolute;left:12px;right:12px;bottom:12px;
+  z-index:45;display:grid;gap:8px;
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  pointer-events:none;
+}
+#primaryBar{display:flex;justify-content:center;pointer-events:none}
+#primaryFab{
+  pointer-events:auto;display:inline-flex;align-items:center;gap:10px;
+  padding:13px 22px;border-radius:999px;border:1px solid rgba(52,211,153,.25);
+  background:linear-gradient(135deg,#34d399 0%,#10b981 100%);
+  color:#0a1628;box-shadow:0 18px 30px rgba(52,211,153,.3);
+  font-weight:800;cursor:pointer;font-size:14px;letter-spacing:-.01em;
+  transition:transform .16s ease,box-shadow .16s ease;
+}
+#primaryFab:hover{transform:translateY(-2px);box-shadow:0 24px 38px rgba(52,211,153,.38)}
+#primaryFab:active{transform:translateY(1px) scale(.98)}
+#dockGrid{pointer-events:auto;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+.dockItem{
+  min-height:68px;border-radius:16px;padding:10px;display:grid;gap:4px;align-content:center;
+  border:1px solid var(--line);background:rgba(10,22,40,.88);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:var(--shadow-soft);cursor:pointer;text-align:left;
+  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;
+}
+.dockItem:hover{transform:translateY(-2px);box-shadow:var(--shadow)}
+.dockItem.active{border-color:rgba(52,211,153,.38);box-shadow:0 12px 28px rgba(52,211,153,.14)}
+.dockItem .top{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;color:var(--text)}
+.dockItem .icon{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;font-size:13px;background:rgba(52,211,153,.1);flex:0 0 auto}
+.dockItem small{font-size:10px;color:var(--muted);line-height:1.3}
+
+/* SHEET */
+#sheet{
+  position:absolute;right:12px;top:76px;
+  width:min(460px,calc(100vw - 24px));
+  height:calc(100vh - var(--dock-h) - 100px);
+  z-index:34;pointer-events:auto;
+  display:flex;flex-direction:column;
+  border-radius:var(--radius);overflow:hidden;
+  background:rgba(10,22,40,.92);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  border:1px solid var(--line);box-shadow:var(--shadow);
+}
+#sheet.hidden{display:none}
+#sheetHeader{
+  padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  border-bottom:1px solid rgba(52,211,153,.1);flex:0 0 auto;
+}
+#sheetHeader h2{margin:0;font-size:15px;font-weight:800;color:var(--text)}
+#sheetHeader .mini{color:var(--muted);font-size:11px;margin-top:3px;font-family:var(--font-mono)}
+#sheetContent{padding:14px;overflow:auto;display:grid;gap:11px;flex:1 1 auto;align-content:start}
+
+/* PANEL CARDS */
+.panelCard{padding:13px;border-radius:16px;border:1px solid rgba(52,211,153,.1);background:rgba(13,30,58,.7);box-shadow:0 4px 16px rgba(0,0,0,.25)}
+.panelCard h4{margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-family:var(--font-mono)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.statBox{padding:11px 12px;border-radius:13px;background:rgba(10,22,40,.7);border:1px solid rgba(52,211,153,.1)}
+.statBox .val{font-size:20px;font-weight:800;color:var(--forest);font-family:var(--font-mono);line-height:1}
+.statBox .lbl{font-size:10px;color:var(--muted);margin-top:4px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.statBox.change .val{color:var(--change)}
+.statBox.rice .val{color:var(--rice)}
+.statBox.settle .val{color:var(--settlement)}
+.statBox.water .val{color:var(--water)}
+.bar{width:100%;height:8px;border-radius:999px;background:rgba(52,211,153,.08);overflow:hidden;margin-top:6px}
+.bar>span{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--forest),var(--forest2))}
+.rowItem{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:9px 11px;border-radius:13px;background:rgba(10,22,40,.6);border:1px solid rgba(52,211,153,.08)}
+.rowItem b{display:block;font-size:13px;color:var(--text);font-weight:700}
+.rowItem small{color:var(--muted);font-size:11px}
+.rowItem .rval{font-size:12px;font-weight:800;color:var(--change);font-family:var(--font-mono);white-space:nowrap}
+.rowItem .rval.green{color:var(--forest)}
+.rowItem .rval.yellow{color:var(--rice)}
+
+/* CHAT */
+.chatBox{display:grid;gap:9px;max-height:260px;overflow:auto;padding-right:2px}
+.chatBox::-webkit-scrollbar{width:3px}
+.chatBox::-webkit-scrollbar-thumb{background:rgba(52,211,153,.25);border-radius:99px}
+.bubble{max-width:88%;padding:10px 12px;border-radius:16px;line-height:1.5;font-size:12.5px}
+.bubble.user{justify-self:end;background:linear-gradient(135deg,#34d399,#10b981);color:#0a1628;border-bottom-right-radius:4px;font-weight:600}
+.bubble.bot{justify-self:start;background:rgba(13,30,58,.8);border:1px solid rgba(52,211,153,.1);color:var(--text);border-bottom-left-radius:4px}
+.quickReplies{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.qReply{border:1px solid rgba(52,211,153,.2);background:rgba(52,211,153,.06);color:var(--forest);border-radius:999px;padding:6px 10px;font-size:11px;font-weight:700;cursor:pointer;transition:all .14s ease}
+.qReply:hover{background:rgba(52,211,153,.14);border-color:rgba(52,211,153,.4)}
+
+/* FORM */
+.input,.textarea,.select{width:100%;border-radius:12px;border:1px solid rgba(52,211,153,.15);background:rgba(10,22,40,.7);padding:10px 12px;outline:none;color:var(--text);box-shadow:inset 0 1px 0 rgba(255,255,255,.04);font-size:13px}
+.textarea{min-height:75px;resize:vertical}
+.input:focus,.textarea:focus,.select:focus{border-color:rgba(52,211,153,.4);box-shadow:0 0 0 3px rgba(52,211,153,.1)}
+.select option{background:#0d1e3a}
+
+/* BUTTONS */
+.btn{border:0;cursor:pointer;border-radius:12px;padding:10px 14px;font-weight:800;transition:transform .16s ease,opacity .16s ease;font-size:13px}
+.btn:hover{transform:translateY(-1px)}
+.btn:active{transform:translateY(1px) scale(.98)}
+.btn.green{background:linear-gradient(135deg,#34d399,#10b981);color:#0a1628;box-shadow:0 10px 22px rgba(52,211,153,.25)}
+.btn.soft{background:rgba(52,211,153,.1);color:var(--forest);border:1px solid rgba(52,211,153,.2)}
+.btn.danger{background:rgba(239,68,68,.15);color:var(--change);border:1px solid rgba(239,68,68,.2)}
+.btn.ghost{background:rgba(255,255,255,.04);color:var(--text);border:1px solid rgba(255,255,255,.08)}
+.btn.block{width:100%}
+
+/* FILE UPLOAD — WORKING */
+.uploadArea{position:relative}
+.uploadBox{
+  border:2px dashed rgba(52,211,153,.25);border-radius:14px;
+  padding:18px;text-align:center;cursor:pointer;
+  transition:border-color .2s ease,background .2s ease;position:relative;
+}
+.uploadBox:hover{border-color:rgba(52,211,153,.5);background:rgba(52,211,153,.04)}
+.uploadBox .ico{font-size:26px;margin-bottom:7px}
+.uploadBox p{font-size:12px;color:var(--muted);margin:0}
+.uploadBox small{font-size:10px;color:rgba(123,168,154,.5);margin-top:3px;display:block}
+/* Hidden real file input overlaid on top */
+#fotoInput{
+  position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;
+}
+#fotoPreview{
+  display:none;border-radius:12px;overflow:hidden;border:1px solid rgba(52,211,153,.15);
+  position:relative;max-height:160px;
+}
+#fotoPreview img{width:100%;max-height:160px;object-fit:cover;display:block}
+#removeFoto{
+  position:absolute;top:6px;right:6px;background:rgba(10,22,40,.9);
+  border:1px solid rgba(52,211,153,.2);border-radius:8px;color:var(--change);
+  font-size:13px;padding:3px 8px;cursor:pointer;z-index:2;line-height:1;
+}
+
+/* CLOSE BTN */
+.closeBtn{border:0;background:rgba(52,211,153,.08);border-radius:8px;cursor:pointer;color:var(--muted);font-size:16px;padding:4px 8px;line-height:1;transition:all .14s ease;border:1px solid rgba(52,211,153,.12)}
+.closeBtn:hover{color:var(--forest);border-color:rgba(52,211,153,.3)}
+
+/* TOAST */
+#toast{position:absolute;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(120%);z-index:60;min-width:min(520px,calc(100vw - 24px));pointer-events:none;transition:transform .25s ease,opacity .25s ease;opacity:0}
+#toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+.toastCard{pointer-events:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;border-radius:18px;background:rgba(10,22,40,.96);backdrop-filter:blur(16px);border:1px solid rgba(52,211,153,.22);box-shadow:var(--shadow)}
+.toastCard strong{display:block;font-size:13px;color:var(--text)}
+.toastCard small{color:var(--muted);font-size:11px}
+
+/* NOTE */
+.note{border-left:3px solid var(--forest);background:rgba(52,211,153,.05);padding:9px 12px;border-radius:10px;color:var(--muted);font-size:11.5px;line-height:1.5}
+
+/* RANKING */
+.rank-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid rgba(52,211,153,.06)}
+.rank-row:last-child{border-bottom:0}
+.rank-num{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;background:rgba(239,68,68,.15);color:var(--change);flex:0 0 auto;font-family:var(--font-mono)}
+.rank-name{flex:1;font-size:12px;font-weight:600;color:var(--text)}
+.rank-val{font-size:12px;font-weight:800;color:var(--change);font-family:var(--font-mono)}
+
+/* ADMIN BADGE */
+.adminBadge{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:10px;font-weight:700;font-family:var(--font-mono)}
+.adminBadge.accept{background:rgba(52,211,153,.12);color:var(--forest);border:1px solid rgba(52,211,153,.2)}
+.adminBadge.reject{background:rgba(239,68,68,.1);color:var(--change);border:1px solid rgba(239,68,68,.18)}
+.adminBadge.pending{background:rgba(250,204,21,.1);color:var(--rice);border:1px solid rgba(250,204,21,.2)}
+
+/* NDVI */
+.ndvi-bar{height:14px;border-radius:7px;background:linear-gradient(90deg,#b91c1c,#eab308,#22c55e,#166534);margin:8px 0}
+.ndvi-labels{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);font-family:var(--font-mono)}
+
+/* SUCCESS */
+.successWrap{display:grid;gap:12px;text-align:center;padding:10px 0}
+.successWrap .bigIcon{font-size:52px}
+.successWrap h3{font-size:20px;font-weight:800;color:var(--forest)}
+.successWrap p{font-size:13px;color:var(--muted);line-height:1.55}
+
+/* SWIPE */
+#swipeWrap{position:relative;height:170px;border-radius:14px;overflow:hidden;border:1px solid rgba(52,211,153,.1)}
+#swipeL,#swipeR{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:rgba(255,255,255,.6);font-family:var(--font-mono)}
+#swipeL{left:0;background:linear-gradient(135deg,#0a3020,#0f4025);width:var(--sw-pos,50%)}
+#swipeR{right:0;background:linear-gradient(135deg,#1a0a0a,#2a1010);left:var(--sw-pos,50%)}
+#swipeL::before{content:"2020 — SAWAH";position:absolute;top:8px;left:10px;font-size:9px;color:var(--rice)}
+#swipeR::before{content:"2025 — PERMUKIMAN";position:absolute;top:8px;right:10px;font-size:9px;color:var(--settlement);text-align:right}
+#swipeHandle{position:absolute;top:0;bottom:0;left:var(--sw-pos,50%);transform:translateX(-50%);width:3px;background:rgba(255,255,255,.7);cursor:ew-resize;z-index:2}
+#swipeHandle::before{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.9);border:2px solid rgba(0,0,0,.2)}
+
+/* POPUP */
+.lw-popup h4{font-size:14px;font-weight:800;color:var(--text);margin:0 0 4px}
+.lw-popup .coord{font-size:10px;color:var(--muted);font-family:var(--font-mono);margin-bottom:8px}
+.lw-popup .status-tag{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;font-size:11px;font-weight:700}
+.lw-popup .status-tag.change{background:rgba(239,68,68,.15);color:var(--change);border:1px solid rgba(239,68,68,.2)}
+.lw-popup .status-tag.stable{background:rgba(52,211,153,.1);color:var(--forest);border:1px solid rgba(52,211,153,.2)}
+
+/* RESPONSIVE */
+@media (max-width:980px){
+  #sheet{left:12px;right:12px;top:auto;bottom:calc(var(--dock-h) + 16px);width:auto;height:min(60vh,580px)}
+  #layerControl{top:74px;width:min(280px,calc(50vw - 18px))}
+}
+@media (max-width:640px){
+  :root{--dock-h:218px}
+  #sheet{height:min(58vh,500px)}
+  .grid2,.grid3{grid-template-columns:1fr}
+  .topbar{left:10px;right:10px;top:10px;flex-direction:column;align-items:stretch}
+  .top-actions{justify-content:flex-start}
+  .brand{width:auto;padding:8px 11px}
+  #dock{left:10px;right:10px;bottom:10px;background:rgba(10,22,40,.88);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);padding:10px}
+  #dockGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .dockItem small{display:none}
+  #layerControl{display:none}
+  #tileSwitcher{bottom:calc(var(--dock-h) + 14px);right:10px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- REAL MAP -->
+  <div id="map"></div>
+
+  <!-- TILE LAYER SWITCHER -->
+  <div id="tileSwitcher">
+    <button class="tile-btn active" id="btnSat" onclick="switchTile('sat')">🛰 ESRI Satelit</button>
+    <button class="tile-btn" id="btnSentinel" onclick="switchTile('sentinel')">🌍 Sentinel-2</button>
+    <button class="tile-btn" id="btnLandsat" onclick="switchTile('landsat')">🗺 Landsat 8/9</button>
+    <button class="tile-btn" id="btnStreet" onclick="switchTile('street')">🗺 Peta Jalan</button>
+    <button class="tile-btn" id="btnTopo" onclick="switchTile('topo')">⛰ Topo</button>
+  </div>
+
+  <!-- LAYER CONTROL (left side) -->
+  <div id="layerControl">
+    <div class="infoCard">
+      <h3>🗺 Legenda</h3>
+      <div class="legend-row"><div class="legend-dot" style="background:var(--forest)"></div>Hutan</div>
+      <div class="legend-row"><div class="legend-dot" style="background:var(--rice)"></div>Sawah</div>
+      <div class="legend-row"><div class="legend-dot" style="background:var(--plantation)"></div>Perkebunan</div>
+      <div class="legend-row"><div class="legend-dot" style="background:var(--water)"></div>Badan Air</div>
+      <div class="legend-row"><div class="legend-dot" style="background:var(--shrub)"></div>Semak Belukar</div>
+      <div class="legend-row"><div class="legend-dot" style="background:var(--settlement)"></div>Permukiman</div>
+      <div class="legend-row"><div class="legend-dot legend-pulse" style="background:var(--change)"></div><b style="color:var(--change)">Area Berubah 🔴</b></div>
+    </div>
+  </div>
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="brand">
+      <div class="avatar">🌍</div>
+      <div>
+        <h1>LandWatch Indonesia</h1>
+        <p>Pemantauan Tutupan Lahan · Sentinel-2 &amp; Landsat 8/9</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="badge"><span class="dot"></span>LIVE · ESRI + SENTINEL-2</div>
+      <button class="icon-btn" title="Layer" onclick="openPanel('layers')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+      </button>
+      <button class="icon-btn" title="Notifikasi" onclick="toast('Tidak ada notifikasi baru','LandWatch AI terus memantau perubahan lahan')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      </button>
+      <button class="icon-btn" id="btnLocate" title="Lokasiku" onclick="locateMe()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg>
+      </button>
+      <button class="icon-btn" title="Reset View" onclick="resetView()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- SHEET -->
+  <div id="sheet" class="hidden">
+    <div id="sheetHeader">
+      <div>
+        <h2 id="sheetTitle">Panel</h2>
+        <div class="mini" id="sheetSub">LandWatch Indonesia</div>
+      </div>
+      <button class="closeBtn" onclick="closeSheet()">✕</button>
+    </div>
+    <div id="sheetContent"></div>
+  </div>
+
+  <!-- DOCK -->
+  <div id="dock">
+    <div id="primaryBar">
+      <button id="primaryFab" onclick="openVerifFlow()">
+        📷 Laporkan Kondisi Lapangan
+      </button>
+    </div>
+    <div id="dockGrid">
+      <div class="dockItem" data-panel="home" onclick="openPanel('home')"><div class="top"><div class="icon">🏠</div><span>Beranda</span></div><small>Ringkasan</small></div>
+      <div class="dockItem" data-panel="dashboard" onclick="openPanel('dashboard')"><div class="top"><div class="icon">📊</div><span>Dashboard</span></div><small>Statistik</small></div>
+      <div class="dockItem" data-panel="swipe" onclick="openPanel('swipe')"><div class="top"><div class="icon">🔀</div><span>Swipe</span></div><small>Perbandingan</small></div>
+      <div class="dockItem" data-panel="timeseries" onclick="openPanel('timeseries')"><div class="top"><div class="icon">📅</div><span>Time Series</span></div><small>2020–2025</small></div>
+      <div class="dockItem" data-panel="ndvi" onclick="openPanel('ndvi')"><div class="top"><div class="icon">🌿</div><span>NDVI</span></div><small>Vegetasi</small></div>
+      <div class="dockItem" data-panel="ranking" onclick="openPanel('ranking')"><div class="top"><div class="icon">🏆</div><span>Ranking</span></div><small>Top Berubah</small></div>
+      <div class="dockItem" data-panel="admin" onclick="openPanel('admin')"><div class="top"><div class="icon">🛡</div><span>Admin</span></div><small>Ground Truth</small></div>
+      <div class="dockItem" data-panel="chat" onclick="openPanel('chat')"><div class="top"><div class="icon">🤖</div><span>AI Chat</span></div><small>Tanya AI</small></div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast">
+    <div class="toastCard">
+      <div><strong id="toastTitle">-</strong><small id="toastMsg">-</small></div>
+      <button class="closeBtn" onclick="hideToast()">✕</button>
+    </div>
+  </div>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ====================================================
+// STATE
+// ====================================================
+const state = {
+  panel:'',
+  year:2025,
+  swipePos:50,
+  userMarker:null,
+  selectedLat:null,
+  selectedLng:null,
+  fotoFile:null,
+  fotoDataUrl:null,
+  reports:[],
+  adminReports:[
+    {id:'R001',loc:'Kec. Parung, Kab. Bogor',desc:'Area ini sudah menjadi kawasan perumahan sejak 2024',status:'pending',date:'2025-01-15',lat:-6.52,lng:106.72},
+    {id:'R002',loc:'Kec. Ciawi, Kab. Bogor',desc:'Sawah berubah menjadi gudang logistik',status:'accepted',date:'2025-01-10',lat:-6.62,lng:106.87},
+    {id:'R003',loc:'Kec. Dramaga, Bogor',desc:'Penebangan hutan untuk perumahan elit',status:'pending',date:'2025-01-18',lat:-6.56,lng:106.72},
+  ],
+  chatHistory:[
+    {role:'bot',text:'Halo! Saya LandWatch AI 🌍 Saya dapat membantu Anda memahami data tutupan lahan, NDVI, perubahan lahan, dan penginderaan jauh. Apa yang ingin Anda ketahui?'}
+  ],
+};
+
+const MARKERS_DATA = [
+  // Hutan Jati — KPH Cepu, Blora, Jawa Tengah (kawasan hutan produksi Perhutani)
+  {id:'f1',type:'forest',lat:-7.133,lng:111.583,label:'Hutan Jati — KPH Cepu, Blora',
+   before:'Hutan Jati Perhutani',after:'Hutan Jati Perhutani',ha:'~14.200 Ha'},
+  // Hutan Pinus — Cigugur, Kuningan, Jawa Barat (lereng G. Ceremai)
+  {id:'f2',type:'forest',lat:-6.924,lng:108.464,label:'Hutan Pinus — Cigugur, Kuningan',
+   before:'Hutan Pinus Lereng Ceremai',after:'Hutan Pinus Lereng Ceremai',ha:'~8.500 Ha'},
+  // Sawah aktif — Trucuk, Klaten (sentra padi Jawa Tengah, irigasi teknis)
+  {id:'r1',type:'rice',lat:-7.706,lng:110.608,label:'Sawah Aktif — Trucuk, Klaten',
+   before:'Sawah Irigasi Teknis',after:'Sawah Irigasi Teknis',ha:'~4.100 Ha'},
+  // Sawah irigasi — Paron, Ngawi (sawah irigasi Bengawan Solo)
+  {id:'r2',type:'rice',lat:-7.407,lng:111.446,label:'Sawah Irigasi — Paron, Ngawi',
+   before:'Sawah Irigasi Bengawan Solo',after:'Sawah Irigasi Bengawan Solo',ha:'~6.800 Ha'},
+  // Perkebunan — Bodeh, Pemalang (perkebunan karet & kelapa Perhutani)
+  {id:'p1',type:'plantation',lat:-7.063,lng:109.378,label:'Perkebunan Karet — Bodeh, Pemalang',
+   before:'Perkebunan Karet Perhutani',after:'Perkebunan Karet Perhutani',ha:'~2.300 Ha'},
+  // Waduk Gadjah Mungkur — Wonogiri (tengah badan air waduk, Sungai Bengawan Solo)
+  {id:'w1',type:'water',lat:-7.900,lng:110.916,label:'Waduk Gadjah Mungkur — Wonogiri',
+   before:'Badan Air (Waduk 8.800 Ha)',after:'Badan Air (Waduk 8.800 Ha)',ha:'~8.800 Ha'},
+  // CHANGE: Parung Bogor — sawah → perumahan (dokumentasi riset IPB & LAPAN)
+  {id:'c1',type:'change',lat:-6.519,lng:106.756,label:'⚠ Parung, Bogor — Sawah → Perumahan',
+   before:'Sawah & lahan pertanian aktif',after:'Perumahan & kawasan komersial',ha:'~340 Ha'},
+  // CHANGE: Prambanan, Klaten — sawah → kawasan industri
+  {id:'c2',type:'change',lat:-7.676,lng:110.601,label:'⚠ Prambanan, Klaten — Sawah → Industri',
+   before:'Sawah produktif irigasi teknis',after:'Kawasan industri & pergudangan',ha:'~210 Ha'},
+  // CHANGE: Tegal pesisir — tambak & mangrove → permukiman
+  {id:'c3',type:'change',lat:-6.869,lng:109.125,label:'⚠ Tegal Pesisir — Tambak → Permukiman',
+   before:'Tambak & lahan mangrove',after:'Permukiman & bangunan pesisir',ha:'~95 Ha'},
+  // VERIF: Ciawi, Bogor — sawah → gudang logistik (terverifikasi lapangan)
+  {id:'v1',type:'verif',lat:-6.640,lng:106.899,label:'✓ Ciawi, Bogor — Terverifikasi',
+   before:'Sawah irigasi aktif',after:'Gudang logistik & pergudangan',ha:'~180 Ha'},
+  // Permukiman baru — Colomadu, Karanganyar (ekspansi kota Solo)
+  {id:'s1',type:'settlement',lat:-7.578,lng:110.823,label:'Permukiman Baru — Colomadu, Karanganyar',
+   before:'Sawah & kebun campuran',after:'Permukiman baru & jalan tol',ha:'~420 Ha'},
+];
+
+// ====================================================
+// LEAFLET MAP SETUP
+// ====================================================
+const map = L.map('map', {
+  center: [-2.5, 118],
+  zoom: 5,
+  zoomControl: true,
+});
+
+// Tile layers
+const TILES = {
+  // 🛰 ESRI World Imagery — detail bangunan, jalan, objek lapangan
+  sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community',
+    maxZoom: 19,
+  }),
+  // 🌍 Sentinel-2 terbaru via Copernicus/EOX — validasi perubahan lahan
+  sentinel: L.tileLayer('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2023_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg', {
+    attribution: '&copy; <a href="https://s2maps.eu">Sentinel-2 cloudless 2023</a> by <a href="https://eox.at">EOX IT Services</a> (Contains modified Copernicus Sentinel data 2023)',
+    maxZoom: 18,
+    opacity: 1,
+  }),
+  // 🗺 Landsat 8/9 via USGS/NASA GIBS — validasi tambahan & historis
+  landsat: L.tileLayer('https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/Landsat_WELD_CorrectedReflectance_TrueColor_Global_Annual/default/2021-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg', {
+    attribution: '&copy; <a href="https://earthdata.nasa.gov">NASA GIBS</a> &mdash; Landsat 8 True Color 2021 (USGS/NASA)',
+    maxZoom: 8,
+    opacity: 1,
+  }),
+  street: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 19,
+  }),
+  topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; <a href="https://opentopomap.org">OpenTopoMap</a>',
+    maxZoom: 17,
+  }),
+};
+
+let currentTile = 'sat';
+TILES.sat.addTo(map);
+
+function switchTile(name) {
+  if (name === currentTile) return;
+  TILES[currentTile].remove();
+  TILES[name].addTo(map);
+  currentTile = name;
+  document.querySelectorAll('.tile-btn').forEach(b => b.classList.remove('active'));
+  const ids = {sat:'btnSat', sentinel:'btnSentinel', landsat:'btnLandsat', street:'btnStreet', topo:'btnTopo'};
+  const el = document.getElementById(ids[name]);
+  if (el) el.classList.add('active');
+  const labels = {
+    sat:'🛰 ESRI World Imagery',
+    sentinel:'🌍 Sentinel-2 Cloudless 2023',
+    landsat:'🗺 Landsat 8 True Color',
+    street:'🗺 Peta Jalan (OSM)',
+    topo:'⛰ Topografi'
+  };
+  const descs = {
+    sat:'Detail bangunan, jalan & objek lapangan aktif',
+    sentinel:'Validasi perubahan lahan — citra Copernicus terbaru',
+    landsat:'Validasi tambahan & historis — NASA GIBS 2021',
+    street:'Nama jalan, batas wilayah, fasilitas',
+    topo:'Kontur ketinggian dan bentuk lahan'
+  };
+  toast(labels[name], descs[name]);
+  // Peringatan zoom untuk Landsat (resolusi terbatas)
+  if (name === 'landsat' && map.getZoom() > 8) {
+    map.setZoom(7, {animate:true});
+    setTimeout(() => toast('⚠ Landsat 8/9 — Zoom dibatasi', 'Resolusi Landsat optimal di zoom ≤ 8. Gunakan ESRI untuk detail tinggi.'), 800);
+  }
+}
+
+// ====================================================
+// MARKERS
+// ====================================================
+let swipeMapL = null, swipeMapR = null;
+function makeMarkerIcon(type) {
+  return L.divIcon({
+    className: '',
+    html: `<div class="lw-marker ${type}"><div class="inner"></div></div>`,
+    iconSize: [32, 32],
+    iconAnchor: [16, 32],
+    popupAnchor: [0, -34],
+  });
+}
+
+function makePopupHtml(m) {
+  const isChange = m.type === 'change';
+  const isVerif  = m.type === 'verif';
+  const isStable = !isChange && !isVerif;
+  const statusClass = isChange ? 'change' : 'stable';
+  const statusLabel = isChange ? '🔴 Area Berubah' : isVerif ? '✅ Terverifikasi' : '🟢 Stabil';
+  const typeIcon = {forest:'🌳',rice:'🌾',plantation:'🌴',water:'💧',settlement:'🏘',change:'🔴',verif:'✅'}[m.type]||'📍';
+  return `
+    <div class="lw-popup">
+      <h4>${m.label}</h4>
+      <div class="coord">${m.lat.toFixed(5)}, ${m.lng.toFixed(5)}</div>
+      <span class="status-tag ${statusClass}">${statusLabel}</span>
+      ${(isChange || isVerif) && m.before && m.after ? `
+        <div style="margin-top:10px;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,.08)">
+          <div style="display:flex">
+            <div style="flex:1;padding:8px 10px;background:rgba(52,211,153,.08);border-right:1px solid rgba(255,255,255,.06)">
+              <div style="font-size:9px;color:var(--muted);font-family:var(--font-mono);margin-bottom:3px">2020 · SEBELUM</div>
+              <div style="font-size:11px;font-weight:700;color:var(--rice)">🌾 ${m.before}</div>
+            </div>
+            <div style="flex:1;padding:8px 10px;background:rgba(239,68,68,.08)">
+              <div style="font-size:9px;color:var(--muted);font-family:var(--font-mono);margin-bottom:3px">2025 · SEKARANG</div>
+              <div style="font-size:11px;font-weight:700;color:var(--settlement)">🏘 ${m.after}</div>
+            </div>
+          </div>
+          ${m.ha ? `<div style="padding:5px 10px;font-size:10px;color:var(--muted);font-family:var(--font-mono);border-top:1px solid rgba(255,255,255,.05)">Luas estimasi: ${m.ha}</div>` : ''}
+        </div>
+      ` : `<p style="font-size:12px;color:var(--muted);margin:8px 0 0;line-height:1.5">${typeIcon} Tutupan lahan: <b style="color:var(--forest)">${m.before||m.label}</b></p>`}
+      <div style="margin-top:10px;display:grid;gap:5px">
+        ${(isChange||isVerif) ? `<button onclick="openSwipeAtMarker(${m.lat},${m.lng},'${m.label.replace(/'/g,'').replace(/⚠ |✓ /g,'').split('—')[0].trim()}','${m.before}','${m.after}')" style="width:100%;padding:7px;border-radius:9px;border:1px solid rgba(250,204,21,.3);background:rgba(250,204,21,.08);color:var(--rice);cursor:pointer;font-size:11px;font-weight:700">🔀 Bandingkan di Swipe Map</button>` : ''}
+        <div style="display:flex;gap:5px">
+          <button onclick="openVerifFlow(${m.lat},${m.lng})" style="flex:1;padding:7px;border-radius:9px;border:1px solid rgba(52,211,153,.2);background:rgba(52,211,153,.08);color:var(--forest);cursor:pointer;font-size:11px;font-weight:700">📷 Laporkan</button>
+          <button onclick="map.flyTo([${m.lat},${m.lng}],15);map.closePopup()" style="flex:1;padding:7px;border-radius:9px;border:1px solid rgba(52,211,153,.12);background:rgba(10,22,40,.7);color:var(--muted);cursor:pointer;font-size:11px;font-weight:700">🔍 Zoom In</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+const mapMarkers = [];
+MARKERS_DATA.forEach(m => {
+  const marker = L.marker([m.lat, m.lng], {icon: makeMarkerIcon(m.type)})
+    .bindPopup(makePopupHtml(m), {maxWidth: 260})
+    .addTo(map);
+  mapMarkers.push(marker);
+});
+
+// Click on map to pick location for report
+let pickingMode = false;
+let pickMarker = null;
+map.on('click', function(e) {
+  if (!pickingMode) return;
+  state.selectedLat = e.latlng.lat;
+  state.selectedLng = e.latlng.lng;
+  if (pickMarker) map.removeLayer(pickMarker);
+  pickMarker = L.marker([e.latlng.lat, e.latlng.lng], {icon: makeMarkerIcon('user')}).addTo(map);
+  renderVerif();
+  toast('Titik dipilih', `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`);
+});
+
+// ====================================================
+// UTILS
+// ====================================================
+function fmt(n, d=4) { return Number(n).toFixed(d); }
+function clamp(v, mn, mx) { return Math.min(mx, Math.max(mn, v)); }
+
+// ====================================================
+// GEOLOCATION
+// ====================================================
+function locateMe() {
+  if (!navigator.geolocation) { toast('GPS tidak tersedia', 'Browser tidak mendukung geolokasi'); return; }
+  navigator.geolocation.getCurrentPosition(pos => {
+    const {latitude: lat, longitude: lng} = pos.coords;
+    if (state.userMarker) map.removeLayer(state.userMarker);
+    state.userMarker = L.marker([lat, lng], {icon: makeMarkerIcon('user')})
+      .bindPopup(`<div class="lw-popup"><h4>📍 Posisi Anda</h4><div class="coord">${fmt(lat,5)}, ${fmt(lng,5)}</div></div>`)
+      .addTo(map);
+    map.flyTo([lat, lng], 13, {animate: true, duration: 1.5});
+    toast('Lokasi terdeteksi', 'Peta dipusatkan ke posisi Anda');
+  }, () => toast('Izin GPS ditolak', 'Aktifkan izin lokasi di browser'));
+}
+
+function resetView() {
+  map.flyTo([-2.5, 118], 5, {animate: true, duration: 1.5});
+  toast('Tampilan direset', 'Peta kembali ke posisi semula');
+}
+
+// ====================================================
+// SHEET / PANEL
+// ====================================================
+const PANELS = {
+  home:       {title:'🌍 LandWatch Indonesia', sub:'Ringkasan Umum'},
+  dashboard:  {title:'📊 Dashboard Statistik', sub:'Luas Tutupan Lahan 2025'},
+  swipe:      {title:'🔀 Swipe Map', sub:'Perbandingan 2020 vs 2025'},
+  timeseries: {title:'📅 Time Series', sub:'Perubahan 2020–2025'},
+  ndvi:       {title:'🌿 NDVI Monitoring', sub:'Indeks Vegetasi'},
+  ranking:    {title:'🏆 Ranking Perubahan', sub:'Provinsi Terdampak'},
+  layers:     {title:'🗺 Kontrol Layer', sub:'Pilih tampilan peta'},
+  admin:      {title:'🛡 Dashboard Admin', sub:'Ground Truth Masyarakat'},
+  chat:       {title:'🤖 LandWatch AI', sub:'Tanya tentang tutupan lahan'},
+  verif:      {title:'📷 Verifikasi Lapangan', sub:'Klik peta untuk pilih lokasi'},
+  success:    {title:'✅ Laporan Terkirim', sub:'Terima kasih atas kontribusimu!'},
+};
+
+function openPanel(name) {
+  if (!PANELS[name]) return;
+  // Cleanup swipe maps when navigating away from swipe panel
+  if (state.panel === 'swipe' && name !== 'swipe') cleanupSwipeMaps();
+  state.panel = name;
+  const info = PANELS[name];
+  document.getElementById('sheetTitle').textContent = info.title;
+  document.getElementById('sheetSub').textContent = info.sub;
+  document.getElementById('sheet').classList.remove('hidden');
+  document.querySelectorAll('.dockItem').forEach(d => d.classList.toggle('active', d.dataset.panel === name));
+  renderPanelContent(name);
+}
+
+function closeSheet() {
+  cleanupSwipeMaps();
+  document.getElementById('sheet').classList.add('hidden');
+  state.panel = '';
+  pickingMode = false;
+  document.querySelectorAll('.dockItem').forEach(d => d.classList.remove('active'));
+}
+
+function cleanupSwipeMaps() {
+  if (swipeMapL) { try { swipeMapL.remove(); } catch(e){} swipeMapL = null; }
+  if (swipeMapR) { try { swipeMapR.remove(); } catch(e){} swipeMapR = null; }
+}
+
+function renderPanelContent(panel) {
+  switch(panel) {
+    case 'home': renderHome(); break;
+    case 'dashboard': renderDashboard(); break;
+    case 'swipe': renderSwipe(); break;
+    case 'timeseries': renderTimeseries(); break;
+    case 'ndvi': renderNDVI(); break;
+    case 'ranking': renderRanking(); break;
+    case 'layers': renderLayers(); break;
+    case 'admin': renderAdmin(); break;
+    case 'chat': renderChat(); break;
+    case 'verif': renderVerif(); break;
+    case 'success': renderSuccess(); break;
+  }
+}
+
+// ====================================================
+// HOME
+// ====================================================
+function renderHome() {
+  sc().innerHTML = `
+    <div class="panelCard">
+      <h4>🎯 Tentang LandWatch</h4>
+      <p style="font-size:12.5px;color:var(--muted);line-height:1.65">LandWatch Indonesia memantau perubahan tutupan lahan menggunakan citra satelit Sentinel-2 &amp; Landsat 8/9, melibatkan masyarakat untuk validasi kondisi lapangan.</p>
+    </div>
+    <div class="grid2">
+      <div class="statBox"><div class="val">38</div><div class="lbl">Provinsi Dipantau</div></div>
+      <div class="statBox change"><div class="val">142K</div><div class="lbl">Ha Berubah 2025</div></div>
+      <div class="statBox rice"><div class="val">2,847</div><div class="lbl">Titik Deteksi</div></div>
+      <div class="statBox water"><div class="val">1,204</div><div class="lbl">Laporan Masyarakat</div></div>
+    </div>
+    <div class="panelCard">
+      <h4>🛰 Peta Satelit Real</h4>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6">Peta menggunakan <b style="color:var(--forest)">ESRI World Imagery</b> sebagai layer default — detail bangunan, sawah, hutan, dan sungai terlihat jelas. Tambahan layer validasi: <b style="color:#38bdf8">🌍 Sentinel-2</b> (perubahan lahan terkini) dan <b style="color:var(--rice)">🗺 Landsat 8/9</b> (historis). Gunakan tombol di <b style="color:var(--forest)">kanan bawah</b> untuk mengganti layer.</p>
+    </div>
+    <div class="panelCard">
+      <h4>⚡ Alur Sistem</h4>
+      <div style="display:grid;gap:7px">
+        ${flowItem('🛰','Akuisisi Citra','Sentinel-2 &amp; Landsat 8/9 setiap 5 hari')}
+        ${flowItem('🗺','Klasifikasi Tutupan','6 kelas lahan dengan akurasi 92%')}
+        ${flowItem('🔴','Deteksi Perubahan','Algoritma change detection otomatis')}
+        ${flowItem('👥','Verifikasi Masyarakat','Ground truth crowdsourcing lapangan')}
+      </div>
+    </div>
+    <div class="grid2">
+      <button class="btn green block" onclick="openPanel('dashboard')">📊 Lihat Dashboard</button>
+      <button class="btn soft block" onclick="openVerifFlow()">📷 Laporkan Sekarang</button>
+    </div>
+  `;
+}
+function flowItem(ico,title,sub) {
+  return `<div style="display:flex;align-items:center;gap:10px;font-size:12.5px">
+    <div style="width:28px;height:28px;border-radius:8px;background:rgba(52,211,153,.12);display:grid;place-items:center;font-size:14px;flex:0 0 auto">${ico}</div>
+    <div><strong style="color:var(--text)">${title}</strong><br><span style="color:var(--muted);font-size:11px">${sub}</span></div>
+  </div>`;
+}
+
+// ====================================================
+// DASHBOARD
+// ====================================================
+function renderDashboard() {
+  sc().innerHTML = `
+    <div class="panelCard">
+      <h4>🌳 Luas Tutupan Lahan (Juta Ha)</h4>
+      <div style="display:grid;gap:8px">
+        ${lbar('Hutan','94.1','65%','var(--forest)')}
+        ${lbar('Sawah','8.2','12%','var(--rice)')}
+        ${lbar('Perkebunan','16.7','20%','var(--plantation)')}
+        ${lbar('Permukiman','4.1','6%','var(--settlement)')}
+        ${lbar('Badan Air','3.2','4%','var(--water)')}
+        ${lbar('Semak Belukar','19.3','25%','var(--shrub)')}
+      </div>
+    </div>
+    <div class="panelCard">
+      <h4>📉 Tren Perubahan Tahunan</h4>
+      <div class="grid2">
+        <div class="statBox change"><div class="val">-2.1M</div><div class="lbl">Ha Hutan Hilang</div></div>
+        <div class="statBox"><div class="val">+1.8M</div><div class="lbl">Ha Permukiman Baru</div></div>
+      </div>
+      <div class="note" style="margin-top:10px">⚠️ Laju deforestasi 420.000 Ha/tahun · 38% lebih tinggi dari target nasional 2025</div>
+    </div>
+    <div class="panelCard">
+      <h4>🥧 Komposisi Tutupan 2025 vs 2020</h4>
+      <div style="display:flex;gap:10px;margin-top:6px">
+        <div style="flex:1"><div style="font-size:10px;color:var(--muted);margin-bottom:4px;font-family:var(--font-mono)">2020</div>${miniPie([['var(--forest)',68],['var(--rice)',14],['var(--plantation)',12],['var(--settlement)',4],['var(--water)',2]])}</div>
+        <div style="flex:1"><div style="font-size:10px;color:var(--muted);margin-bottom:4px;font-family:var(--font-mono)">2025</div>${miniPie([['var(--forest)',63],['var(--rice)',12],['var(--plantation)',14],['var(--settlement)',8],['var(--water)',3]])}</div>
+      </div>
+    </div>
+  `;
+}
+function lbar(name,val,pct,color) {
+  return `<div>
+    <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px"><span style="color:var(--text);font-weight:600">${name}</span><span style="color:var(--muted);font-family:var(--font-mono)">${val}M Ha</span></div>
+    <div class="bar"><span style="width:${pct};background:${color}"></span></div>
+  </div>`;
+}
+function miniPie(slices) {
+  let svg='<svg width="80" height="80" viewBox="0 0 80 80">',start=0;
+  slices.forEach(([color,pct])=>{
+    const a=pct*3.6,r=s=>s*Math.PI/180;
+    const x1=40+38*Math.sin(r(start)),y1=40-38*Math.cos(r(start));
+    const x2=40+38*Math.sin(r(start+a)),y2=40-38*Math.cos(r(start+a));
+    svg+=`<path d="M40,40 L${x1},${y1} A38,38 0 ${a>180?1:0},1 ${x2},${y2} Z" fill="${color}" opacity="0.85"/>`;
+    start+=a;
+  });
+  return svg+'</svg>';
+}
+
+// ====================================================
+// SWIPE — REAL DUAL-LAYER MAP COMPARISON
+// ====================================================
+
+// Swipe locations derived from MARKERS_DATA change points + additional
+const SWIPE_LOCS = [
+  {lat:-6.519, lng:106.756, label:'Parung, Bogor',        before:'Sawah & lahan pertanian aktif', after:'Perumahan & kawasan komersial', ha:'~340 Ha'},
+  {lat:-6.640, lng:106.899, label:'Ciawi, Bogor',         before:'Sawah irigasi aktif',            after:'Gudang logistik & pergudangan',  ha:'~180 Ha'},
+  {lat:-7.676, lng:110.601, label:'Prambanan, Klaten',    before:'Sawah produktif irigasi teknis', after:'Kawasan industri & pabrik',      ha:'~210 Ha'},
+  {lat:-6.869, lng:109.125, label:'Pesisir Tegal',        before:'Tambak & lahan mangrove',        after:'Permukiman & bangunan pesisir',  ha:'~95 Ha'},
+];
+let swipeLoc = SWIPE_LOCS[0];
+
+// Called from popup "Bandingkan di Swipe Map" button
+function openSwipeAtMarker(lat, lng, labelShort, before, after) {
+  // Find or create a matching swipe loc
+  const custom = {lat, lng, label:labelShort, before, after, ha:'—'};
+  swipeLoc = custom;
+  if (swipeMapL) { try{swipeMapL.remove();}catch(e){} swipeMapL=null; }
+  if (swipeMapR) { try{swipeMapR.remove();}catch(e){} swipeMapR=null; }
+  map.closePopup();
+  openPanel('swipe');
+}
+
+function renderSwipe() {
+  sc().innerHTML = `
+    <div class="panelCard" style="padding:10px">
+      <h4 style="margin-bottom:8px">📍 Pilih Lokasi Perbandingan</h4>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${SWIPE_LOCS.map((loc,i) => `
+          <button onclick="setSwipeLoc(${i})" style="padding:5px 10px;border-radius:9px;border:1px solid ${loc.label===swipeLoc.label?'rgba(52,211,153,.5)':'rgba(52,211,153,.15)'};background:${loc.label===swipeLoc.label?'rgba(52,211,153,.12)':'rgba(10,22,40,.5)'};color:${loc.label===swipeLoc.label?'var(--forest)':'var(--muted)'};font-size:10.5px;font-weight:700;cursor:pointer">${loc.label.split(',')[0]}</button>
+        `).join('')}
+      </div>
+    </div>
+    <!-- DUAL MAP CONTAINER -->
+    <div style="position:relative;height:260px;border-radius:16px;overflow:hidden;border:1px solid rgba(52,211,153,.15)">
+      <div id="swMapL" style="position:absolute;inset:0;z-index:1"></div>
+      <div id="swMapR" style="position:absolute;inset:0;z-index:2;clip-path:inset(0 0 0 ${state.swipePos}%)"></div>
+      <!-- Label kiri: Citra Historis (OpenStreetMap representasi kondisi awal) -->
+      <div style="position:absolute;top:10px;left:12px;z-index:10;padding:4px 10px;border-radius:8px;background:rgba(10,22,40,.9);border:1px solid rgba(250,204,21,.4);font-size:10px;font-weight:700;color:var(--rice);pointer-events:none">🗺 SEBELUM · Peta Dasar</div>
+      <!-- Label kanan: Citra Satelit Terkini -->
+      <div style="position:absolute;top:10px;right:12px;z-index:10;padding:4px 10px;border-radius:8px;background:rgba(10,22,40,.9);border:1px solid rgba(248,113,113,.4);font-size:10px;font-weight:700;color:var(--settlement);pointer-events:none">🛰 SEKARANG · Satelit</div>
+      <!-- Slider handle -->
+      <div id="swHandle" style="position:absolute;top:0;bottom:0;left:${state.swipePos}%;width:3px;background:rgba(255,255,255,.85);z-index:20;cursor:ew-resize;transform:translateX(-50%)">
+        <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:white;border:2px solid rgba(0,0,0,.15);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.4)">
+          <span style="font-size:12px;color:#0a1628;font-weight:900;letter-spacing:-2px">◀▶</span>
+        </div>
+      </div>
+    </div>
+    <!-- BEFORE / AFTER DETAIL -->
+    <div class="panelCard">
+      <h4>📊 Perubahan Lahan — ${swipeLoc.label}</h4>
+      <div style="border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,.07);margin-bottom:8px">
+        <div style="display:flex">
+          <div style="flex:1;padding:10px 12px;background:rgba(52,211,153,.07);border-right:1px solid rgba(255,255,255,.06)">
+            <div style="font-size:9px;color:var(--muted);font-family:var(--font-mono);letter-spacing:.06em;margin-bottom:5px">🗺 SEBELUM</div>
+            <div style="font-size:12px;font-weight:700;color:var(--rice)">🌾 ${swipeLoc.before}</div>
+          </div>
+          <div style="flex:1;padding:10px 12px;background:rgba(239,68,68,.07)">
+            <div style="font-size:9px;color:var(--muted);font-family:var(--font-mono);letter-spacing:.06em;margin-bottom:5px">🛰 SEKARANG</div>
+            <div style="font-size:12px;font-weight:700;color:var(--settlement)">🏘 ${swipeLoc.after}</div>
+          </div>
+        </div>
+        ${swipeLoc.ha&&swipeLoc.ha!=='—'?`<div style="padding:6px 12px;font-size:10px;color:var(--muted);font-family:var(--font-mono);border-top:1px solid rgba(255,255,255,.05)">Estimasi luas terdeteksi: <b style="color:var(--change)">${swipeLoc.ha}</b></div>`:''}
+      </div>
+    </div>
+    <div class="note">💡 <b>Kiri = Peta dasar</b> (tampilan jalan/batas, mewakili kondisi sebelum) · <b>Kanan = Satelit ESRI</b> (foto udara nyata kondisi terkini). Geser slider untuk membandingkan. Klik marker 🔴 di peta utama → tombol "🔀 Bandingkan di Swipe Map" untuk fokus ke titik itu.</div>
+  `;
+  setTimeout(initSwipeDualMap, 80);
+}
+
+function setSwipeLoc(idx) {
+  swipeLoc = SWIPE_LOCS[idx];
+  if (swipeMapL) { try{swipeMapL.remove();}catch(e){} swipeMapL=null; }
+  if (swipeMapR) { try{swipeMapR.remove();}catch(e){} swipeMapR=null; }
+  renderSwipe();
+}
+
+function initSwipeDualMap() {
+  const elL = document.getElementById('swMapL');
+  const elR = document.getElementById('swMapR');
+  const handle = document.getElementById('swHandle');
+  if (!elL || !elR || !handle) return;
+
+  const center = [swipeLoc.lat, swipeLoc.lng];
+  const zoom = 15;
+
+  // LEFT: OpenStreetMap — peta dasar, merepresentasikan "sebelum"
+  // (jalan, batas lahan, nama kecamatan = kondisi historis/referensi)
+  swipeMapL = L.map(elL, {
+    center, zoom,
+    zoomControl: false, attributionControl: false,
+    dragging: false, scrollWheelZoom: false, doubleClickZoom: false,
+    touchZoom: false, boxZoom: false, keyboard: false,
+  });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19}).addTo(swipeMapL);
+
+  // RIGHT: ESRI Satellite — citra udara nyata kondisi terkini
+  swipeMapR = L.map(elR, {
+    center, zoom,
+    zoomControl: false, attributionControl: false,
+    dragging: false, scrollWheelZoom: false, doubleClickZoom: false,
+    touchZoom: false, boxZoom: false, keyboard: false,
+  });
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19}).addTo(swipeMapR);
+
+  // Tambah marker di KEDUA peta untuk semua titik yang dekat dengan lokasi swipe
+  const SWIPE_RADIUS_DEG = 0.3; // ~30km radius
+  MARKERS_DATA.forEach(m => {
+    if (Math.abs(m.lat - swipeLoc.lat) < SWIPE_RADIUS_DEG && Math.abs(m.lng - swipeLoc.lng) < SWIPE_RADIUS_DEG) {
+      const icon = makeMarkerIcon(m.type);
+      L.marker([m.lat, m.lng], {icon}).addTo(swipeMapL);
+      L.marker([m.lat, m.lng], {icon}).addTo(swipeMapR);
+    }
+  });
+  // Selalu tambah marker di lokasi swipeLoc itu sendiri
+  const centerIcon = makeMarkerIcon('change');
+  L.marker([swipeLoc.lat, swipeLoc.lng], {icon: centerIcon}).addTo(swipeMapL);
+  L.marker([swipeLoc.lat, swipeLoc.lng], {icon: centerIcon}).addTo(swipeMapR);
+
+  // Drag slider
+  const wrap = handle.parentElement;
+  let drag = false;
+  handle.addEventListener('pointerdown', e => {
+    drag = true;
+    handle.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  handle.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const rect = wrap.getBoundingClientRect();
+    const pct = clamp((e.clientX - rect.left) / rect.width * 100, 2, 98);
+    state.swipePos = pct;
+    handle.style.left = pct + '%';
+    elR.style.clipPath = `inset(0 0 0 ${pct}%)`;
+  });
+  handle.addEventListener('pointerup', () => { drag = false; });
+
+  // Touch drag
+  wrap.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) {
+      drag = true;
+    }
+  }, {passive:true});
+  wrap.addEventListener('touchmove', e => {
+    if (!drag || e.touches.length !== 1) return;
+    const rect = wrap.getBoundingClientRect();
+    const pct = clamp((e.touches[0].clientX - rect.left) / rect.width * 100, 2, 98);
+    state.swipePos = pct;
+    handle.style.left = pct + '%';
+    elR.style.clipPath = `inset(0 0 0 ${pct}%)`;
+  }, {passive:true});
+  wrap.addEventListener('touchend', () => { drag = false; }, {passive:true});
+
+  // Scroll wheel zoom — sync kedua peta
+  wrap.addEventListener('wheel', e => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 1 : -1;
+    const z = clamp(swipeMapR.getZoom() + delta, 10, 19);
+    swipeMapR.setZoom(z, {animate:false});
+    swipeMapL.setZoom(z, {animate:false});
+  }, {passive: false});
+}
+
+// ====================================================
+// TIME SERIES
+// ====================================================
+function renderTimeseries() {
+  const years = [2020,2021,2022,2023,2024,2025];
+  const forestData = [68,67,65.5,64.5,63.5,63];
+  const settlementData = [4,4.5,5.5,6.5,7.5,8];
+  const barH = 90;
+  const maxVal = 70;
+  let barsHtml = '';
+  years.forEach((y,i) => {
+    const fH = (forestData[i]/maxVal*barH).toFixed(1);
+    const sH = (settlementData[i]/maxVal*barH).toFixed(1);
+    barsHtml += `<div style="display:flex;flex-direction:column;align-items:center;gap:3px;flex:1">
+      <div style="display:flex;gap:2px;align-items:flex-end;height:${barH}px">
+        <div style="width:12px;height:${fH}px;border-radius:4px 4px 0 0;background:var(--forest);opacity:.85"></div>
+        <div style="width:12px;height:${sH}px;border-radius:4px 4px 0 0;background:var(--settlement);opacity:.85"></div>
+      </div>
+      <div style="font-size:9px;color:var(--muted);font-family:var(--font-mono)">${y}</div>
+    </div>`;
+  });
+  sc().innerHTML = `
+    <div class="panelCard">
+      <h4>📅 Tren Tutupan 2020–2025</h4>
+      <div style="display:flex;gap:10px;margin-bottom:8px">
+        <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)"><div style="width:10px;height:10px;border-radius:2px;background:var(--forest)"></div>Hutan (%)</div>
+        <div style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted)"><div style="width:10px;height:10px;border-radius:2px;background:var(--settlement)"></div>Permukiman (%)</div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:flex-end;padding:0 4px">${barsHtml}</div>
+    </div>
+    <div class="panelCard">
+      <h4>📊 Ringkasan Perubahan</h4>
+      <div style="display:grid;gap:7px">
+        <div class="rowItem"><div><b>Kehilangan Hutan</b><small>2020 → 2025</small></div><span class="rval">-5% (-9.4 Juta Ha)</span></div>
+        <div class="rowItem"><div><b>Ekspansi Permukiman</b><small>2020 → 2025</small></div><span class="rval yellow">+4% (+7.5 Juta Ha)</span></div>
+        <div class="rowItem"><div><b>Laju Deforestasi</b><small>Rata-rata/tahun</small></div><span class="rval">420.000 Ha</span></div>
+      </div>
+    </div>
+    <div class="note">💡 Klik marker 🔴 di peta untuk melihat perubahan di area spesifik.</div>
+  `;
+}
+
+// ====================================================
+// NDVI
+// ====================================================
+function renderNDVI() {
+  sc().innerHTML = `
+    <div class="panelCard">
+      <h4>🌿 Peta NDVI Indonesia 2025</h4>
+      <div class="ndvi-bar"></div>
+      <div class="ndvi-labels"><span>-1 (Air/Awan)</span><span>0 (Tanah)</span><span>+1 (Hutan Lebat)</span></div>
+    </div>
+    <div class="grid2" style="margin-top:2px">
+      <div class="statBox"><div class="val">0.72</div><div class="lbl">NDVI Rata-rata</div></div>
+      <div class="statBox change"><div class="val">-0.08</div><div class="lbl">Δ NDVI 2020–2025</div></div>
+    </div>
+    <div class="panelCard">
+      <h4>📍 NDVI Per Wilayah</h4>
+      <div style="display:grid;gap:7px">
+        ${ndviRow('Papua','0.88','95%','var(--forest)')}
+        ${ndviRow('Kalimantan','0.79','88%','var(--forest2)')}
+        ${ndviRow('Sumatera','0.71','80%','#22c55e')}
+        ${ndviRow('Sulawesi','0.65','73%','var(--ndvi-low)')}
+        ${ndviRow('Jawa','0.38','42%','#eab308')}
+      </div>
+    </div>
+    <div class="note">💡 NDVI = (NIR - Red) / (NIR + Red). Dihitung dari Band 8 dan Band 4 Sentinel-2.</div>
+  `;
+}
+function ndviRow(name, val, pct, color) {
+  return `<div>
+    <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px"><span style="color:var(--text);font-weight:600">${name}</span><span style="color:${color};font-family:var(--font-mono);font-weight:700">${val}</span></div>
+    <div class="bar"><span style="width:${pct};background:${color}"></span></div>
+  </div>`;
+}
+
+// ====================================================
+// RANKING
+// ====================================================
+function renderRanking() {
+  const data = [
+    {name:'Riau',val:'312K Ha',desc:'Ekspansi sawit'},
+    {name:'Kalimantan Tengah',val:'287K Ha',desc:'Deforestasi HTI'},
+    {name:'Papua Barat',val:'198K Ha',desc:'Pembukaan lahan'},
+    {name:'Sumatera Selatan',val:'176K Ha',desc:'Kebakaran lahan'},
+    {name:'Kalimantan Timur',val:'154K Ha',desc:'Pertambangan'},
+  ];
+  sc().innerHTML = `
+    <div class="panelCard">
+      <h4>🏆 Provinsi Perubahan Tertinggi 2025</h4>
+      ${data.map((d,i) => `<div class="rank-row">
+        <div class="rank-num">${i+1}</div>
+        <div style="flex:1"><div class="rank-name">${d.name}</div><div style="font-size:10px;color:var(--muted)">${d.desc}</div></div>
+        <div class="rank-val">${d.val}</div>
+      </div>`).join('')}
+    </div>
+    <button class="btn soft block" style="margin-top:4px" onclick="toast('Unduh Laporan','Fitur export PDF akan segera tersedia')">📥 Unduh Laporan Lengkap</button>
+  `;
+}
+
+// ====================================================
+// LAYERS
+// ====================================================
+function renderLayers() {
+  sc().innerHTML = `
+    <div class="panelCard">
+      <h4>🛰 Citra Satelit</h4>
+      <div style="display:grid;gap:9px">
+        ${tileOption('sat','🛰 ESRI World Imagery','Detail bangunan, jalan & objek lapangan — resolusi tinggi')}
+        ${tileOption('sentinel','🌍 Sentinel-2 Cloudless 2023','Validasi perubahan lahan — citra Copernicus terbaru (10m/piksel)')}
+        ${tileOption('landsat','🗺 Landsat 8/9 True Color','Validasi tambahan & historis — NASA GIBS 2021 (30m/piksel)')}
+      </div>
+    </div>
+    <div class="panelCard">
+      <h4>🗺 Peta Dasar</h4>
+      <div style="display:grid;gap:9px">
+        ${tileOption('street','🗺 Peta Jalan (OSM)','Nama jalan, batas wilayah, fasilitas')}
+        ${tileOption('topo','⛰ Topografi (OpenTopoMap)','Kontur ketinggian dan bentuk lahan')}
+      </div>
+    </div>
+    <div class="note">
+      💡 <b>Panduan penggunaan layer:</b><br>
+      · <b style="color:var(--forest)">ESRI</b> — default, detail tertinggi untuk verifikasi lapangan<br>
+      · <b style="color:#38bdf8">Sentinel-2</b> — validasi perubahan lahan terkini (zoom bebas)<br>
+      · <b style="color:var(--rice)">Landsat 8/9</b> — analisis historis (optimal zoom ≤ 8)
+    </div>
+    <div class="panelCard">
+      <h4>📍 Marker Layer</h4>
+      <p style="font-size:12px;color:var(--muted);line-height:1.6">Semua marker aktif ditampilkan di peta. Klik marker untuk detail lokasi dan opsi laporan.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+        <span style="padding:4px 10px;border-radius:999px;background:rgba(52,211,153,.1);color:var(--forest);font-size:11px;font-weight:700">🌳 ${MARKERS_DATA.filter(m=>m.type==='forest').length} Hutan</span>
+        <span style="padding:4px 10px;border-radius:999px;background:rgba(250,204,21,.1);color:var(--rice);font-size:11px;font-weight:700">🌾 ${MARKERS_DATA.filter(m=>m.type==='rice').length} Sawah</span>
+        <span style="padding:4px 10px;border-radius:999px;background:rgba(239,68,68,.1);color:var(--change);font-size:11px;font-weight:700">🔴 ${MARKERS_DATA.filter(m=>m.type==='change').length} Berubah</span>
+        <span style="padding:4px 10px;border-radius:999px;background:rgba(167,139,250,.1);color:#a78bfa;font-size:11px;font-weight:700">✅ ${MARKERS_DATA.filter(m=>m.type==='verif').length} Verif</span>
+      </div>
+    </div>
+  `;
+}
+function tileOption(id, name, desc) {
+  return `<div onclick="switchTile('${id}');renderLayers()" style="padding:11px 13px;border-radius:13px;border:1px solid ${id===currentTile?'rgba(52,211,153,.4)':'rgba(52,211,153,.1)'};background:${id===currentTile?'rgba(52,211,153,.08)':'rgba(10,22,40,.5)'};cursor:pointer;transition:all .15s ease">
+    <div style="font-size:13px;font-weight:700;color:var(--text)">${name} ${id===currentTile?'<span style="font-size:10px;color:var(--forest);background:rgba(52,211,153,.1);padding:2px 7px;border-radius:6px;margin-left:4px">AKTIF</span>':''}</div>
+    <div style="font-size:11px;color:var(--muted);margin-top:3px">${desc}</div>
+  </div>`;
+}
+
+// ====================================================
+// ADMIN
+// ====================================================
+function renderAdmin() {
+  const all = [...state.adminReports];
+  sc().innerHTML = `
+    <div class="grid3">
+      <div class="statBox"><div class="val">${all.length}</div><div class="lbl">Total Laporan</div></div>
+      <div class="statBox water"><div class="val">${all.filter(r=>r.status==='accepted').length}</div><div class="lbl">Diterima</div></div>
+      <div class="statBox change"><div class="val">${all.filter(r=>r.status==='pending').length}</div><div class="lbl">Pending</div></div>
+    </div>
+    <div class="panelCard">
+      <h4>📋 Laporan Masuk — Klik Lokasi untuk Lihat di Peta</h4>
+      <div style="display:grid;gap:10px">
+        ${all.map(r => `
+          <div style="border-radius:14px;overflow:hidden;border:1px solid ${r.status==='pending'?'rgba(250,204,21,.15)':r.status==='accepted'?'rgba(52,211,153,.15)':'rgba(239,68,68,.12)'};background:rgba(10,22,40,.65)">
+            <!-- Header -->
+            <div style="padding:10px 12px 0;display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+              <div>
+                <div style="font-size:13px;font-weight:800;color:var(--text)">${r.id}</div>
+                <div style="font-size:10px;color:var(--muted);font-family:var(--font-mono);margin-top:2px">📅 ${r.date}</div>
+              </div>
+              <span class="adminBadge ${r.status==='accepted'?'accept':r.status==='rejected'?'reject':'pending'}">${r.status==='accepted'?'✅ Diterima':r.status==='rejected'?'❌ Ditolak':'⏳ Pending'}</span>
+            </div>
+            <!-- Koordinat -->
+            <div style="padding:8px 12px;display:flex;align-items:center;gap:8px">
+              <div style="flex:1">
+                <div style="font-size:10px;color:var(--muted);margin-bottom:2px;font-family:var(--font-mono)">📍 KOORDINAT</div>
+                <div style="font-size:11px;font-weight:700;color:var(--forest);font-family:var(--font-mono)">${r.lat ? fmt(r.lat,5)+', '+fmt(r.lng,5) : r.loc||'—'}</div>
+              </div>
+              <button onclick="adminFlyTo('${r.id}')" style="padding:6px 10px;border-radius:9px;border:1px solid rgba(56,189,248,.25);background:rgba(56,189,248,.08);color:#38bdf8;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;flex:0 0 auto">🗺 Lihat Peta</button>
+            </div>
+            <!-- Deskripsi -->
+            <div style="padding:0 12px 8px;font-size:11.5px;color:var(--muted);line-height:1.5">${r.desc||r.loc}</div>
+            ${r.kondisi ? `<div style="padding:0 12px 8px"><span style="padding:3px 9px;border-radius:999px;background:rgba(250,204,21,.08);color:var(--rice);font-size:10px;font-weight:700;font-family:var(--font-mono)">${r.kondisi}</span></div>` : ''}
+            ${r.foto ? `<div style="padding:0 12px 8px"><img src="${r.foto}" style="width:100%;max-height:100px;object-fit:cover;border-radius:9px;display:block" alt="foto lapangan"></div>` : ''}
+            <!-- Actions -->
+            ${r.status==='pending'?`
+            <div style="padding:8px 12px 10px;display:flex;gap:6px;border-top:1px solid rgba(255,255,255,.04)">
+              <button class="btn green" style="flex:1;font-size:11px;padding:7px" onclick="adminAction('${r.id}','accept')">✅ Terima &amp; Validasi</button>
+              <button class="btn danger" style="flex:1;font-size:11px;padding:7px" onclick="adminAction('${r.id}','reject')">❌ Tolak</button>
+            </div>`:`<div style="padding:0 12px 10px"></div>`}
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function adminFlyTo(id) {
+  const r = state.adminReports.find(x => x.id === id);
+  if (!r || !r.lat) { toast('Koordinat tidak ada','Laporan ini tidak memiliki data GPS'); return; }
+  // Close sheet briefly to show map, then fly
+  map.flyTo([r.lat, r.lng], 15, {animate: true, duration: 1.5});
+  // Add a temporary highlight marker
+  const hlMarker = L.circleMarker([r.lat, r.lng], {
+    radius: 18, color: '#facc15', weight: 3, fillColor: '#facc15', fillOpacity: 0.18,
+  }).addTo(map);
+  const popup = L.popup({maxWidth:260, closeButton:true})
+    .setLatLng([r.lat, r.lng])
+    .setContent(`
+      <div class="lw-popup">
+        <h4>📋 ${r.id}</h4>
+        <div class="coord">${fmt(r.lat,5)}, ${fmt(r.lng,5)}</div>
+        <span class="status-tag ${r.status==='accepted'?'stable':'change'}">${r.status==='accepted'?'✅ Diterima':'⏳ Menunggu Verifikasi'}</span>
+        <p style="font-size:12px;color:var(--muted);margin:8px 0 4px;line-height:1.5">${r.desc||r.loc}</p>
+        ${r.kondisi?`<p style="font-size:11px;color:var(--rice);font-weight:700">${r.kondisi}</p>`:''}
+        ${r.foto?`<img src="${r.foto}" style="width:100%;max-height:90px;object-fit:cover;border-radius:8px;margin-top:8px;display:block">`:''}
+      </div>
+    `)
+    .openOn(map);
+  toast('Peta dipusatkan', `Laporan ${r.id} — ${fmt(r.lat,4)}, ${fmt(r.lng,4)}`);
+  setTimeout(() => { try { map.removeLayer(hlMarker); } catch(e){} }, 8000);
+}
+
+function adminAction(id, action) {
+  const r = state.adminReports.find(x => x.id === id);
+  if (r) {
+    r.status = action === 'accept' ? 'accepted' : 'rejected';
+    toast(action==='accept'?'✅ Laporan Diterima':'❌ Laporan Ditolak', `ID: ${id} telah diproses`);
+    renderAdmin();
+  }
+}
+
+// ====================================================
+// CHAT
+// ====================================================
+const botAnswers = {
+  ndvi:'NDVI (Normalized Difference Vegetation Index) adalah indeks vegetasi yang mengukur tingkat kehijauan berdasarkan citra satelit. Nilainya -1 hingga +1. Semakin mendekati +1, semakin lebat dan sehat vegetasi tersebut.',
+  sentinel:'Sentinel-2 adalah satelit ESA dengan resolusi 10–60m. Merekam citra setiap 5 hari dengan 13 band spektral, termasuk band NIR dan Red untuk NDVI.',
+  landsat:'Landsat 8/9 adalah program NASA/USGS resolusi 30m. Beroperasi sejak 1972, arsip penginderaan jauh tertua di dunia.',
+  tutupan:'LandWatch mengklasifikasikan tutupan lahan ke 6 kelas: Hutan, Sawah, Perkebunan, Permukiman, Badan Air, Semak Belukar — dengan akurasi 92%.',
+  perubahan:'Deteksi perubahan menggunakan Change Vector Analysis (CVA) — membandingkan citra multitemporal. Perubahan signifikan ditandai marker 🔴.',
+  verifikasi:'Ground truth adalah validasi oleh masyarakat. Upload foto + GPS + deskripsi kondisi nyata. Data ini meningkatkan akurasi model AI.',
+  peta:'Peta sekarang pakai citra satelit real dari ESRI World Imagery. Kamu bisa lihat sawah, hutan, dan perumahan sungguhan! Gunakan tombol layer di kanan bawah.',
+  default:'Coba tanyakan tentang: NDVI, Sentinel, Landsat, tutupan lahan, deteksi perubahan, verifikasi lapangan, atau peta satelit. 😊',
+};
+function getBotAnswer(q) {
+  q = q.toLowerCase();
+  if (q.includes('ndvi')) return botAnswers.ndvi;
+  if (q.includes('sentinel')) return botAnswers.sentinel;
+  if (q.includes('landsat')) return botAnswers.landsat;
+  if (q.includes('tutupan')||q.includes('klasifikasi')) return botAnswers.tutupan;
+  if (q.includes('perubahan')||q.includes('change')||q.includes('deteksi')) return botAnswers.perubahan;
+  if (q.includes('verifikasi')||q.includes('ground')) return botAnswers.verifikasi;
+  if (q.includes('peta')||q.includes('satelit')||q.includes('citra')) return botAnswers.peta;
+  return botAnswers.default;
+}
+function renderChat() {
+  sc().innerHTML = `
+    <div class="panelCard" style="flex:1">
+      <div class="chatBox" id="chatBox">${state.chatHistory.map(m=>`<div class="bubble ${m.role}">${m.text}</div>`).join('')}</div>
+      <div class="quickReplies" style="margin-top:8px">
+        ${['Apa itu NDVI?','Cara kerja Sentinel?','Peta satelit?','Apa itu Ground Truth?'].map(q=>`<button class="qReply" onclick="sendChat('${q}')">${q}</button>`).join('')}
+      </div>
+    </div>
+    <div style="display:flex;gap:7px;margin-top:4px">
+      <input class="input" id="chatInput" placeholder="Tanya tentang tutupan lahan..." onkeydown="if(event.key==='Enter')sendChatInput()">
+      <button class="btn green" style="padding:10px 14px;white-space:nowrap" onclick="sendChatInput()">Kirim</button>
+    </div>
+  `;
+  const box = document.getElementById('chatBox');
+  if (box) box.scrollTop = box.scrollHeight;
+}
+function sendChat(q) {
+  state.chatHistory.push({role:'user',text:q});
+  renderChat();
+  setTimeout(() => { state.chatHistory.push({role:'bot',text:getBotAnswer(q)}); renderChat(); }, 500);
+}
+function sendChatInput() {
+  const inp = document.getElementById('chatInput');
+  if (!inp || !inp.value.trim()) return;
+  sendChat(inp.value.trim());
+}
+
+// ====================================================
+// VERIF FLOW — WORKING PHOTO UPLOAD
+// ====================================================
+function openVerifFlow(lat, lng) {
+  pickingMode = true;
+  if (lat && lng) {
+    state.selectedLat = lat;
+    state.selectedLng = lng;
+    if (pickMarker) map.removeLayer(pickMarker);
+    pickMarker = L.marker([lat, lng], {icon: makeMarkerIcon('user')}).addTo(map);
+    map.flyTo([lat, lng], 13, {animate: true, duration: 1});
+  } else {
+    state.selectedLat = null;
+    state.selectedLng = null;
+  }
+  state.fotoFile = null;
+  state.fotoDataUrl = null;
+  openPanel('verif');
+  toast('🗺 Mode Pilih Lokasi','Klik titik di peta untuk memilih koordinat laporan');
+}
+
+function renderVerif() {
+  const loc = state.selectedLat != null ? `${fmt(state.selectedLat,5)}, ${fmt(state.selectedLng,5)}` : '— Klik peta untuk memilih —';
+  sc().innerHTML = `
+    <div class="panelCard">
+      <h4>📍 Lokasi Laporan</h4>
+      <div class="rowItem">
+        <div><b>Koordinat Dipilih</b><small style="font-family:var(--font-mono)">${loc}</small></div>
+        <button class="btn soft" style="font-size:11px;padding:6px 9px;flex:0 0 auto" onclick="useGPSForVerif()">📍 GPS Saya</button>
+      </div>
+      <div class="note" style="margin-top:8px">💡 Klik di mana saja pada peta untuk memilih lokasi yang ingin dilaporkan</div>
+    </div>
+    <div class="panelCard">
+      <h4>📝 Formulir Laporan</h4>
+      <div style="display:grid;gap:9px">
+        <div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:5px;font-family:var(--font-mono)">Nama (opsional)</div>
+          <input class="input" id="verifNama" placeholder="Nama Anda" value="${window._verifNama||''}">
+        </div>
+        <div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:5px;font-family:var(--font-mono)">Kondisi Aktual</div>
+          <select class="select" id="verifKondisi">
+            <option>Pilih kondisi...</option>
+            <option>Hutan (masih utuh)</option>
+            <option>Sawah (aktif bertani)</option>
+            <option>Perkebunan baru</option>
+            <option>Permukiman baru</option>
+            <option>Kawasan industri</option>
+            <option>Lahan kosong / terbengkalai</option>
+            <option>Lainnya</option>
+          </select>
+        </div>
+        <div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:5px;font-family:var(--font-mono)">Deskripsi</div>
+          <textarea class="textarea" id="verifDesc" placeholder="Contoh: Lokasi ini sudah menjadi kawasan perumahan sejak tahun 2024..."></textarea>
+        </div>
+        <div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:5px;font-family:var(--font-mono)">📸 Foto Lapangan</div>
+          <div class="uploadArea">
+            ${state.fotoDataUrl ? `
+              <div id="fotoPreview" style="display:block">
+                <img src="${state.fotoDataUrl}" alt="Preview foto">
+                <button id="removeFoto" onclick="removeFoto()">✕ Hapus</button>
+              </div>
+            ` : `
+              <div class="uploadBox">
+                <div class="ico">📸</div>
+                <p>Ketuk untuk upload foto lapangan</p>
+                <small>JPG, PNG, HEIC · Maks 10MB</small>
+                <input type="file" id="fotoInput" accept="image/*" capture="environment" onchange="handleFoto(this)">
+              </div>
+            `}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="grid2">
+      <button class="btn green block" onclick="submitVerif()">📤 Kirim Laporan</button>
+      <button class="btn ghost block" onclick="cancelVerif()">Batal</button>
+    </div>
+  `;
+}
+
+function handleFoto(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) { toast('File terlalu besar', 'Maksimal 10MB'); return; }
+  state.fotoFile = file;
+  const reader = new FileReader();
+  reader.onload = e => {
+    state.fotoDataUrl = e.target.result;
+    renderVerif();
+    toast('Foto berhasil dipilih', file.name);
+  };
+  reader.readAsDataURL(file);
+}
+
+function removeFoto() {
+  state.fotoFile = null;
+  state.fotoDataUrl = null;
+  renderVerif();
+}
+
+function useGPSForVerif() {
+  if (!navigator.geolocation) { toast('GPS tidak tersedia', 'Browser tidak mendukung geolokasi'); return; }
+  navigator.geolocation.getCurrentPosition(pos => {
+    state.selectedLat = pos.coords.latitude;
+    state.selectedLng = pos.coords.longitude;
+    if (pickMarker) map.removeLayer(pickMarker);
+    pickMarker = L.marker([state.selectedLat, state.selectedLng], {icon: makeMarkerIcon('user')}).addTo(map);
+    map.flyTo([state.selectedLat, state.selectedLng], 14, {animate:true, duration:1});
+    renderVerif();
+    toast('Lokasi GPS dipakai', `${fmt(state.selectedLat,5)}, ${fmt(state.selectedLng,5)}`);
+  }, () => toast('GPS ditolak', 'Coba klik langsung di peta'));
+}
+
+function cancelVerif() {
+  pickingMode = false;
+  state.fotoFile = null;
+  state.fotoDataUrl = null;
+  if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; }
+  closeSheet();
+}
+
+function submitVerif() {
+  if (state.selectedLat == null) { toast('Pilih lokasi dulu!', 'Klik pada peta untuk menentukan lokasi'); return; }
+  const kondisi = document.getElementById('verifKondisi')?.value || '';
+  if (!kondisi || kondisi === 'Pilih kondisi...') { toast('Pilih kondisi aktual!', 'Pilih salah satu dari dropdown'); return; }
+  const desc = document.getElementById('verifDesc')?.value || 'Tidak ada deskripsi';
+  const nama = document.getElementById('verifNama')?.value || 'Anonim';
+  const newReport = {
+    id: 'LAP-' + Date.now().toString().slice(-4),
+    loc: `${fmt(state.selectedLat,4)}, ${fmt(state.selectedLng,4)}`,
+    desc, kondisi, nama,
+    lat: state.selectedLat, lng: state.selectedLng,
+    status: 'pending',
+    date: new Date().toISOString().slice(0,10),
+    foto: state.fotoDataUrl,
+  };
+  state.reports.push(newReport);
+  state.adminReports.unshift(newReport);
+  // Add marker on map
+  L.marker([newReport.lat, newReport.lng], {icon: makeMarkerIcon('change')})
+    .bindPopup(`<div class="lw-popup"><h4>📋 ${newReport.id}</h4><div class="coord">${newReport.loc}</div><span class="status-tag change">⏳ Menunggu Verifikasi</span><p style="font-size:12px;color:var(--muted);margin-top:8px">${kondisi}</p></div>`)
+    .addTo(map);
+  pickingMode = false;
+  state.fotoFile = null;
+  state.fotoDataUrl = null;
+  if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; }
+  openPanel('success');
+  renderSuccess(newReport);
+}
+
+function renderSuccess(report) {
+  sc().innerHTML = `
+    <div style="display:grid;gap:12px;text-align:center;padding:10px 0">
+      <div style="font-size:52px">✅</div>
+      <h3 style="font-size:20px;font-weight:800;color:var(--forest)">Laporan Berhasil Dikirim!</h3>
+      <p style="font-size:13px;color:var(--muted);line-height:1.55">Laporanmu sedang diproses oleh tim admin LandWatch. Data kamu akan membantu meningkatkan akurasi pemantauan tutupan lahan Indonesia.</p>
+    </div>
+    ${report ? `
+    <div class="panelCard" style="text-align:left">
+      <h4>📊 Status Laporan</h4>
+      <div class="rowItem"><div><b>ID Laporan</b></div><span class="rval green" style="font-size:11px">${report.id}</span></div>
+      <div class="rowItem" style="margin-top:6px"><div><b>Koordinat</b></div><span class="rval green" style="font-size:10px;font-family:var(--font-mono)">${report.loc}</span></div>
+      <div class="rowItem" style="margin-top:6px"><div><b>Status</b></div><span class="adminBadge pending">⏳ Menunggu Verifikasi</span></div>
+      ${report.foto ? `<div style="margin-top:10px;border-radius:10px;overflow:hidden;border:1px solid rgba(52,211,153,.15)"><img src="${report.foto}" style="width:100%;max-height:120px;object-fit:cover;display:block"></div>` : ''}
+    </div>` : ''}
+    <div class="grid2">
+      <button class="btn green block" onclick="openPanel('home')">🏠 Kembali</button>
+      <button class="btn soft block" onclick="openPanel('admin')">🛡 Pantau Admin</button>
+    </div>
+  `;
+}
+
+// ====================================================
+// TOAST
+// ====================================================
+let toastTimer = null;
+function toast(title, msg='') {
+  document.getElementById('toastTitle').textContent = title;
+  document.getElementById('toastMsg').textContent = msg;
+  document.getElementById('toast').classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => document.getElementById('toast').classList.remove('show'), 3400);
+}
+function hideToast() { document.getElementById('toast').classList.remove('show'); }
+
+function sc() { return document.getElementById('sheetContent'); }
+
+// ====================================================
+// INIT
+// ====================================================
+setTimeout(() => {
+  openPanel('home');
+  toast('🌍 LandWatch Indonesia', '5 layer aktif: ESRI · Sentinel-2 · Landsat 8/9 · OSM · Topo');
+}, 400);
+</script>
+</body>
+</html>
